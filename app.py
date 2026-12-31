@@ -32,6 +32,13 @@ allowed_origins_env = os.getenv(
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000,http://127.0.0.1:8000"
 )
 allowed_origins = [origin.strip() for origin in allowed_origins_env.split(",") if origin.strip()]
+for vercel_env_var in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+    vercel_host = os.getenv(vercel_env_var, "").strip()
+    if vercel_host:
+        origin = vercel_host if vercel_host.startswith("http") else f"https://{vercel_host}"
+        if origin not in allowed_origins:
+            allowed_origins.append(origin)
+
 if not allowed_origins or "*" in allowed_origins:
     allowed_origins = ["*"]
 
@@ -626,15 +633,21 @@ def generate_report(data: ReportData):
         raise HTTPException(status_code=500, detail=f"PDF Generation failed: {str(e)}")
 
 
-# --- Serve static files from React dist folder (if exists) ---
-FRONTEND_DIST = os.path.join(BASE_DIR, "frontend", "dist")
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "model_loaded": model is not None, "explainer_loaded": explainer is not None}
 
-if os.path.isdir(FRONTEND_DIST):
+
+# --- Serve static files from React dist folder (standalone local mode only; Vercel routes UI to frontend service) ---
+FRONTEND_DIST = os.path.join(BASE_DIR, "frontend", "dist")
+API_RESERVED_PREFIXES = ("predict", "generate-report", "health", "docs", "redoc", "openapi.json")
+
+if os.path.isdir(FRONTEND_DIST) and not os.getenv("VERCEL"):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIST, "assets")), name="assets")
 
     @app.get("/{full_path:path}")
     def serve_frontend(full_path: str):
-        if not full_path.startswith("predict") and not full_path.startswith("generate-report"):
+        if not full_path.startswith(API_RESERVED_PREFIXES):
             path = os.path.join(FRONTEND_DIST, full_path)
             if os.path.isfile(path) and full_path != "":
                 return FileResponse(path)
@@ -643,7 +656,7 @@ else:
     @app.get("/")
     def read_root():
         return {
-            "message": "CardioAI API is running. Build frontend with 'npm run build' inside frontend directory to serve UI statically."
+            "message": "CardioAI API is running. Serve the UI via Vercel frontend service or build frontend/dist locally."
         }
 
 
