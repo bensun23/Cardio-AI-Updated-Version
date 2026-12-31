@@ -290,7 +290,7 @@ export default function Landing({ onStart }) {
         className="text-[11px] text-text-mutedLight dark:text-text-mutedDark mt-6 max-w-md animate-fade-in"
         style={{ animationDelay: '1.6s', animationFillMode: 'both' }}
       >
-        Intended for educational and clinical preliminary screening. Not a certified medical diagnosis.
+        Learning project, not for medical diagnosis.
       </p>
     </div>
   );
