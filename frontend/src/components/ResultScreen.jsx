@@ -183,6 +183,10 @@ export default function ResultScreen({
       <div className="liquid-glass liquid-glass-specular rounded-3xl p-6 sm:p-8 md:p-10 shadow-lg">
         <FeatureChart contributions={contributions} darkMode={darkMode} />
       </div>
+
+      <p className="text-center text-xs font-semibold text-text-mutedLight dark:text-text-mutedDark">
+        Learning project, not for medical diagnosis.
+      </p>
     </div>
   );
 }

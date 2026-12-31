@@ -6,11 +6,12 @@ import datetime
 from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 import joblib
 import pandas as pd
 import numpy as np
@@ -43,7 +44,8 @@ app.add_middleware(
 )
 
 # --- Model & Explainer Initialization ---
-MODEL_PATH = "heart_disease_model.pkl"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_PATH = os.path.join(BASE_DIR, "heart_disease_model.pkl")
 FEATURE_COLUMNS = [
     "age", "sex", "cp", "trestbps", "chol", "fbs", "restecg",
     "thalach", "exang", "oldpeak", "slope", "ca", "thal"
@@ -61,8 +63,8 @@ FEATURE_METADATA = {
     "exang": {"label": "Exercise-Induced Angina", "unit": "", "range": "0 (No) or 1 (Yes)"},
     "oldpeak": {"label": "ST Depression (Oldpeak)", "unit": "", "range": "0.0 - 7.0"},
     "slope": {"label": "ST Slope", "unit": "", "range": "0 - 2"},
-    "ca": {"label": "Major Vessels (Fluoroscopy)", "unit": "", "range": "0 - 4"},
-    "thal": {"label": "Thalassemia", "unit": "", "range": "0 - 3"}
+    "ca": {"label": "Major Vessels (Fluoroscopy)", "unit": "", "range": "0 - 3"},
+    "thal": {"label": "Thalassemia", "unit": "", "range": "1 (Fixed) - 3 (Reversible)"}
 }
 
 FIELD_RANGE_MESSAGES = {
@@ -78,8 +80,8 @@ FIELD_RANGE_MESSAGES = {
     "exang": "exang (exercise angina) must be 0 (No) or 1 (Yes)",
     "oldpeak": "oldpeak (ST depression) must be between 0.0 and 7.0",
     "slope": "slope of peak ST segment must be between 0 and 2",
-    "ca": "ca (number of major vessels) must be between 0 and 4",
-    "thal": "thal (thalassemia) must be between 0 and 3"
+    "ca": "ca (number of major vessels) must be between 0 and 3",
+    "thal": "thal (thalassemia) must be between 1 and 3"
 }
 
 try:
@@ -98,14 +100,16 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     for error in exc.errors():
         loc = error.get("loc", [])
         field_name = loc[-1] if loc else "field"
-        if field_name in FIELD_RANGE_MESSAGES:
+        if error.get("type") == "value_error":
+            error_messages.append(f"{field_name}: {error.get('msg', 'invalid value')}")
+        elif field_name in FIELD_RANGE_MESSAGES:
             error_messages.append(FIELD_RANGE_MESSAGES[field_name])
         else:
             error_messages.append(f"{field_name}: {error.get('msg', 'invalid value')}")
     combined_detail = "; ".join(error_messages)
     return JSONResponse(
         status_code=422,
-        content={"detail": combined_detail, "errors": exc.errors()}
+        content={"detail": combined_detail, "errors": jsonable_encoder(exc.errors())}
     )
 
 
@@ -123,8 +127,15 @@ class PatientData(BaseModel):
     exang: float = Field(..., ge=0, le=1)
     oldpeak: float = Field(..., ge=0.0, le=7.0)
     slope: float = Field(..., ge=0, le=2)
-    ca: float = Field(..., ge=0, le=4)
-    thal: float = Field(..., ge=0, le=3)
+    ca: float = Field(..., ge=0, le=3)
+    thal: float = Field(..., ge=1, le=3)
+
+    @field_validator("sex", "cp", "fbs", "restecg", "exang", "slope", "ca", "thal")
+    @classmethod
+    def must_be_whole_code(cls, value: float) -> float:
+        if not float(value).is_integer():
+            raise ValueError("must be an integer category code")
+        return value
 
 
 class FeatureContribution(BaseModel):
@@ -191,7 +202,6 @@ def get_human_readable_labels(patient: PatientData):
     ca_text = f"{int(patient.ca)} major vessel(s)"
     
     thal_map = {
-        0: "Normal / Null (0)",
         1: "Fixed Defect (1)",
         2: "Normal Blood Flow (2)",
         3: "Reversible Defect (3)"
@@ -501,6 +511,20 @@ def generate_report(data: ReportData):
         pdf.set_font("Helvetica", "I", 11)
         pdf.set_text_color(*CRIMSON)
         pdf.cell(0, 7, "Clinical Cardiovascular Risk Assessment", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_fill_color(254, 242, 242)
+        pdf.set_draw_color(*CRIMSON)
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.set_text_color(*MAROON)
+        pdf.cell(
+            0,
+            6.5,
+            sanitize_text("Learning project, not for medical diagnosis."),
+            border=1,
+            fill=True,
+            align="C",
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
         pdf.ln(3)
 
         # 2. Patient Demographics & Feature Table
@@ -535,9 +559,9 @@ def generate_report(data: ReportData):
         y_graphs = pdf.get_y()
         # Gauge on left (width ~85mm)
         pdf.image(gauge_buf, x=10, y=y_graphs, w=85)
-        # Contributions chart on right (width ~105mm)
+        # Contributions chart on right (width ~102mm)
         pdf.image(chart_buf, x=98, y=y_graphs, w=102)
-        pdf.set_y(y_graphs + 55)
+        pdf.set_y(y_graphs + 61)
 
         # 4. Risk Analysis Summary Block
         if risk_level == "High":
@@ -571,15 +595,16 @@ def generate_report(data: ReportData):
             pdf.multi_cell(0, 5, sanitize_text(f"- {rec}"))
             pdf.ln(1)
 
-        # 6. Disclaimer & Footer
-        pdf.set_y(-22)
+        # 6. Disclaimer & Footer (disable auto-break so footer stays on bottom of page)
+        pdf.set_auto_page_break(auto=False)
+        pdf.set_y(-19)
         pdf.set_font("Helvetica", "I", 7.5)
         pdf.set_text_color(*SLATE_600)
         pdf.multi_cell(
             0, 3.8,
             sanitize_text(
-                "DISCLAIMER: CardioAI is an educational screening and risk estimation tool, not a certified clinical diagnosis. "
-                "Decisions regarding patient therapy or lifestyle changes must be confirmed by a licensed medical practitioner. "
+                "Learning project, not for medical diagnosis. CardioAI is an educational risk estimation demo, "
+                "not a certified clinical tool. Decisions regarding health or therapy must be made by a licensed physician. "
                 f"Page {pdf.page_no()}"
             ),
             align="C"
@@ -602,7 +627,7 @@ def generate_report(data: ReportData):
 
 
 # --- Serve static files from React dist folder (if exists) ---
-FRONTEND_DIST = os.path.join("frontend", "dist")
+FRONTEND_DIST = os.path.join(BASE_DIR, "frontend", "dist")
 
 if os.path.isdir(FRONTEND_DIST):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIST, "assets")), name="assets")

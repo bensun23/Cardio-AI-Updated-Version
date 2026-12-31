@@ -20,14 +20,14 @@ const MEDICAL_TOOLTIPS = {
   fbs: 'Measurement of whether fasting blood glucose exceeds 120 mg/dl (indicator of diabetic stress).',
   trestbps: 'Resting systolic arterial pressure measured on admission in mm Hg.',
   chol: 'Total serum cholesterol concentration in blood (LDL + HDL + triglycerides/5).',
-  cp: 'Clinical manifestation of angina: Typical, Atypical, Non-anginal, or Asymptomatic.',
+  cp: 'Clinical angina type (0 = Typical, 1 = Atypical, 2 = Non-anginal, 3 = Asymptomatic).',
   exang: 'Whether physical exercise provokes chest discomfort or myocardial ischemia.',
   thalach: 'Highest cardiac pulse rate achieved during exercise treadmill or stress testing.',
-  restecg: 'Resting 12-lead electrocardiogram: normal rhythm vs. ST-T wave abnormalities.',
+  restecg: 'Resting 12-lead ECG: 0 = Normal, 1 = ST-T Wave Abnormality, 2 = Left Ventricular Hypertrophy.',
   oldpeak: 'Magnitude of ST-segment depression induced by exercise relative to resting baseline.',
-  slope: 'Directional slope of the ST segment during peak exercise stress (Upsloping, Flat, Downsloping).',
-  ca: 'Number of major coronary blood vessels (0-4) visible with fluoroscopy calcification.',
-  thal: 'Thallium myocardial perfusion scan: normal blood flow vs. fixed or reversible ischemia defect.'
+  slope: 'Slope of the peak exercise ST segment: 0 = Upsloping, 1 = Flat, 2 = Downsloping.',
+  ca: 'Number of major coronary blood vessels (0-3) colored by fluoroscopy.',
+  thal: 'Thallium perfusion scan: 1 = Fixed Defect, 2 = Normal Blood Flow, 3 = Reversible Defect.'
 };
 
 // Reusable Accessible Segmented Toggle Component with visible SELECTED & UNSELECTED states
@@ -215,9 +215,14 @@ export default function PatientForm({ onSubmit, initialData, backendError, isSub
       errors.oldpeak = 'ST depression must be between 0.0 and 7.0';
     }
 
-    // Major Vessels
-    if (isNaN(formData.ca) || formData.ca < 0 || formData.ca > 4) {
-      errors.ca = 'Major vessels must be between 0 and 4';
+    // Major Vessels (0-3 in UCI Cleveland; 4 was a missing-value sentinel)
+    if (isNaN(formData.ca) || formData.ca < 0 || formData.ca > 3 || !Number.isInteger(Number(formData.ca))) {
+      errors.ca = 'Major vessels must be a whole number between 0 and 3';
+    }
+
+    // Thalassemia (1 = Fixed Defect, 2 = Normal, 3 = Reversible Defect; 0 was a missing-value sentinel)
+    if (![1, 2, 3].includes(Number(formData.thal))) {
+      errors.thal = 'Thalassemia must be 1 (Fixed Defect), 2 (Normal), or 3 (Reversible Defect)';
     }
 
     return errors;
@@ -749,21 +754,22 @@ export default function PatientForm({ onSubmit, initialData, backendError, isSub
               </div>
             </div>
 
-            {/* Major Vessels (0-4) */}
+            {/* Major Vessels (0-3) */}
             <div className="flex flex-col">
               <FieldHeader
-                label="Major Vessels (0-4)"
+                label="Major Vessels (0-3)"
                 required={true}
                 technicalCode="ca"
                 tooltip={MEDICAL_TOOLTIPS.ca}
-                rangePill="0 - 4"
+                rangePill="0 - 3"
               />
               <div className="relative">
                 <input
                   type="number"
+                  step="1"
                   name="ca"
                   min="0"
-                  max="4"
+                  max="3"
                   value={formData.ca}
                   onChange={handleChange}
                   onBlur={() => handleBlur('ca')}
@@ -784,7 +790,7 @@ export default function PatientForm({ onSubmit, initialData, backendError, isSub
                   </span>
                 ) : (
                   <span className="text-[12px] text-text-mutedLight dark:text-text-mutedDark">
-                    Colored by fluoroscopy
+                    Colored by fluoroscopy (0 - 3)
                   </span>
                 )}
               </div>
@@ -794,19 +800,19 @@ export default function PatientForm({ onSubmit, initialData, backendError, isSub
             <div className="flex flex-col">
               <FieldHeader
                 label="Thalassemia"
-                required={false}
+                required={true}
                 technicalCode="thal"
                 tooltip={MEDICAL_TOOLTIPS.thal}
-                rangePill="4 States"
+                rangePill="1 - 3"
               />
               <div className="relative">
                 <select
                   name="thal"
                   value={formData.thal}
                   onChange={handleChange}
+                  onBlur={() => handleBlur('thal')}
                   className="neu-inset w-full p-3.5 pr-10 rounded-xl text-xs sm:text-sm font-semibold text-text-mainLight dark:text-text-mainDark focus:ring-2 focus:ring-primary focus:outline-none cursor-pointer appearance-none hover:border-primary/50 transition-all"
                 >
-                  <option value={0} className="bg-[#141B30] text-slate-100 py-2">Normal / Null (0)</option>
                   <option value={1} className="bg-[#141B30] text-slate-100 py-2">Fixed Defect (1)</option>
                   <option value={2} className="bg-[#141B30] text-slate-100 py-2">Normal Blood Flow (2)</option>
                   <option value={3} className="bg-[#141B30] text-slate-100 py-2">Reversible Defect (3)</option>
@@ -814,9 +820,15 @@ export default function PatientForm({ onSubmit, initialData, backendError, isSub
                 <ChevronDown size={17} className="absolute right-3.5 top-4 text-primary pointer-events-none" />
               </div>
               <div className="min-h-[20px] mt-1">
-                <span className="text-[12px] text-text-mutedLight dark:text-text-mutedDark">
-                  Thallium perfusion scintigraphy
-                </span>
+                {touched.thal && errors.thal ? (
+                  <span className="text-risk-high text-xs font-semibold flex items-center gap-1">
+                    <AlertCircle size={13} /> {errors.thal}
+                  </span>
+                ) : (
+                  <span className="text-[12px] text-text-mutedLight dark:text-text-mutedDark">
+                    Thallium perfusion scintigraphy
+                  </span>
+                )}
               </div>
             </div>
 
