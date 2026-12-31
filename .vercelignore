@@ -1,0 +1,11 @@
+frontend/node_modules
+frontend/dist
+__pycache__
+.pytest_cache
+anaconda_projects
+heart+disease
+evaluation
+*.ipynb
+*.docx
+sample_high_risk.pdf
+sample_low_risk.pdf
