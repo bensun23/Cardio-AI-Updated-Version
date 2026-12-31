@@ -169,6 +169,8 @@ Tests include:
 | **Medical PDF** | Multi-column PDF featuring patient demographics, matplotlib gauge, SHAP chart, personalized clinical recommendations, and legal disclaimer. |
 
 ---
+##  Live Link :
+https://cardio-ai-updated-version.vercel.app/
 
 ## ⚕️ Clinical Disclaimer
 CardioAI is intended solely for **educational, experimental, and preliminary screening purposes**. It does not constitute a certified medical diagnosis. Always consult a licensed medical professional or cardiologist for personal health evaluations.
